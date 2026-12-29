@@ -35,8 +35,8 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("NillyClip Pro")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Nilly graphics (Sotiris Christos) — https://nillygraphics.com/")]
 [assembly: AssemblyTrademark("Nilly graphics / Nillygraphics — Sotiris Christos")]
-[assembly: AssemblyVersion("1.2.4.0")]
-[assembly: AssemblyFileVersion("1.2.4.0")]
+[assembly: AssemblyVersion("1.2.5.0")]
+[assembly: AssemblyFileVersion("1.2.5.0")]
 
 namespace NillyClipPro
 {
@@ -2647,10 +2647,12 @@ namespace NillyClipPro
             try
             {
                 // 1. Test Double-Layer Encryption (AES-256 + HMAC-SHA256 + DPAPI), Zero-RAM-While-Locked, Generator & .nvault Backup!
-                string secret = "sk-proj-NillySecretKey9876543210XYZ";
+                string secret = "Fixture-" + Guid.NewGuid().ToString("N");
+                string login = "demo@example.invalid";
+                string second = "Example-" + Guid.NewGuid().ToString("N");
                 ClipStore st = new ClipStore(tmpDir);
-                st.Vault.Add(new ClipEntry { Title = "OpenAI API Key", Category = "API Key", TextValue = secret, Note = "ChatGPT Work" });
-                st.Vault.Add(new ClipEntry { Title = "GitHub (nillynp)", Category = "Login / Web", Username = "sotiris@nillygraphics.com", TextValue = "ghp_nillynp_SuperSecretToken9999", Note = "github.com/nillynp" });
+                st.Vault.Add(new ClipEntry { Title = "Demo service", Category = "API Key", TextValue = secret, Note = "Local test" });
+                st.Vault.Add(new ClipEntry { Title = "Demo account", Category = "Login / Web", Username = login, TextValue = second, Note = "example.invalid" });
                 st.Pinned.Add(new ClipEntry { Title = "Website", Category = "Link", Kind = ClipKind.Url, TextValue = "https://nillygraphics.com/" });
                 st.Pinned.Add(new ClipEntry { Title = "Brand Orange", Category = "Χρώμα", Kind = ClipKind.ColorHex, TextValue = "#FC961F", ParsedColor = Color.FromArgb(252, 150, 31) });
                 st.History.Add(new ClipEntry { Kind = ClipKind.ColorHex, TextValue = "#66D9EF", ParsedColor = Color.FromArgb(102, 217, 239) });
@@ -2662,12 +2664,12 @@ namespace NillyClipPro
                 st.SetPin("Nilly#2026");
                 byte[] rawCipher = File.ReadAllBytes(st.VaultPath);
                 string rawAscii = Encoding.UTF8.GetString(rawCipher);
-                bool zeroPlaintextOnDisk = !rawAscii.Contains("NillySecretKey") && !rawAscii.Contains("SuperSecretToken") && !rawAscii.Contains("sotiris@nillygraphics.com");
+                bool zeroPlaintextOnDisk = !rawAscii.Contains(secret) && !rawAscii.Contains(second) && !rawAscii.Contains(login);
 
                 // Verify even raw DPAPI Unprotect without PIN still yields NVL2 AES-256+HMAC ciphertext (NOT plaintext!)
                 byte[] dpapiLayer = ProtectedData.Unprotect(rawCipher, Encoding.UTF8.GetBytes("NillyClipPro::DPAPI::Vault::v1::NillyGraphics"), DataProtectionScope.CurrentUser);
                 bool doubleLayerOk = dpapiLayer.Length >= 84 && dpapiLayer[0] == 'N' && dpapiLayer[1] == 'V' && dpapiLayer[2] == 'L' && dpapiLayer[3] == '2'
-                                     && !Encoding.UTF8.GetString(dpapiLayer).Contains("NillySecretKey");
+                                     && !Encoding.UTF8.GetString(dpapiLayer).Contains(secret);
 
                 // Reload in fresh store: while locked, RAM Vault MUST be empty (0 entries)!
                 ClipStore st2 = new ClipStore(tmpDir);
@@ -2676,8 +2678,8 @@ namespace NillyClipPro
                 string err;
                 bool wrongPinBlocked = !st2.UnlockVault("wrongpin", out err);
                 bool unlockOk = st2.UnlockVault("Nilly#2026", out err) && st2.Vault.Count == 2
-                                && st2.Vault[0].TextValue == secret && st2.Vault[1].Username == "sotiris@nillygraphics.com";
-                bool maskOk = unlockOk && st2.Vault[0].MaskedValue().Contains("••••") && !st2.Vault[0].MaskedValue().Contains("NillySecretKey");
+                                && st2.Vault[0].TextValue == secret && st2.Vault[1].Username == login;
+                bool maskOk = unlockOk && st2.Vault[0].MaskedValue().Contains("••••") && !st2.Vault[0].MaskedValue().Contains(secret);
 
                 // Verify LockVault purges RAM
                 st2.LockVault();
@@ -2692,7 +2694,7 @@ namespace NillyClipPro
                 st.ExportVaultBackup(bkPath, "BackupPass!99");
                 byte[] bkBytes = File.ReadAllBytes(bkPath);
                 bool bkZeroPlain = bkBytes.Length >= 84 && bkBytes[0] == 'N' && bkBytes[1] == 'V' && bkBytes[2] == 'L' && bkBytes[3] == '2'
-                                   && !Encoding.UTF8.GetString(bkBytes).Contains("NillySecretKey");
+                                   && !Encoding.UTF8.GetString(bkBytes).Contains(secret);
                 // Test tamper detection (flip 1 bit in ciphertext!)
                 string tamperPath = Path.Combine(tmpDir, "tamper.nvault");
                 byte[] tampered = (byte[])bkBytes.Clone();
@@ -2703,7 +2705,7 @@ namespace NillyClipPro
                 catch (CryptographicException) { tamperBlocked = true; }
                 ClipStore stImp = new ClipStore(Path.Combine(tmpDir, "imp"));
                 int impCount = stImp.ImportVaultBackup(bkPath, "BackupPass!99");
-                bool backupRoundTripOk = (impCount == 2 && stImp.Vault[1].Username == "sotiris@nillygraphics.com");
+                bool backupRoundTripOk = (impCount == 2 && stImp.Vault[1].Username == login);
 
                 // Remove PIN for unlocked UI preview capture (shows cards + User icon + Eye + Vault bar cleanly!)
                 st.SetPin("");
