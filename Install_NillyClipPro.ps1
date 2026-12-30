@@ -1,6 +1,6 @@
 ﻿# ============================================================================
 # NillyClip Pro — Universal Windows 10/11 Installer (Zero Admin · Portable)
-# created by Nilly graphics (Nillygraphics · Sotiris Christos) — https://nillygraphics.com/
+# created by Nilly graphics — https://nillygraphics.com/
 # Ultra-Light Clipboard History, Pinned Snippets & DPAPI-Encrypted API Key Vault
 # ============================================================================
 param([switch]$Silent)
@@ -14,7 +14,7 @@ $srcPath = Join-Path $root 'desktop\NillyClipPro.cs'
 Write-Host ''
 Write-Host '  ============================================================' -ForegroundColor Cyan
 Write-Host '   NillyClip Pro — Clipboard History & DPAPI API Keys Vault' -ForegroundColor White
-Write-Host '   created by Nilly graphics (Sotiris Christos)' -ForegroundColor DarkGray
+Write-Host '   created by Nilly graphics' -ForegroundColor DarkGray
 Write-Host '   https://nillygraphics.com/' -ForegroundColor DarkGray
 Write-Host '  ============================================================' -ForegroundColor Cyan
 Write-Host ''
@@ -35,7 +35,7 @@ if ($needBuild) {
         '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Security.dll'
     )
     if (Test-Path $icoPath) { $cscArgs += "/win32icon:$icoPath" }
-    $cscArgs += $srcPath
+    $cscArgs += @(Get-ChildItem (Join-Path $root 'desktop') -Filter '*.cs' | ForEach-Object { $_.FullName })
     & $csc @cscArgs
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exePath)) {
         throw "Αποτυχία μεταγλώττισης NillyClipPro.exe (exit $LASTEXITCODE)"
@@ -66,7 +66,7 @@ foreach ($lnkPath in @(
     $sc = $wsh.CreateShortcut($lnkPath)
     $sc.TargetPath = $exePath
     $sc.WorkingDirectory = $root
-    $sc.Description = 'NillyClip Pro — Clipboard History, Pinned Snippets & DPAPI-Encrypted API Keys Vault | created by Nilly graphics (Sotiris Christos)'
+    $sc.Description = 'NillyClip Pro — Clipboard History, Pinned Snippets & DPAPI-Encrypted API Keys Vault | created by Nilly graphics'
     $sc.IconLocation = "$exePath,0"
     $sc.Save()
 }

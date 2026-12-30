@@ -1,7 +1,7 @@
-// ============================================================================
+﻿// ============================================================================
 // NillyClip Pro — Ultra-Light Native Clipboard History, Pinned Snippets
 //                 & DPAPI-Encrypted API Key Vault (Replaces Windows Win+V)
-// created by Nilly graphics (Nillygraphics · Sotiris Christos) — https://nillygraphics.com/
+// created by Nilly graphics — https://nillygraphics.com/
 // Strictly C# 5 compatible (.NET Framework 4.x csc.exe — 0 external DLLs)
 // Features:
 //  - 0% Idle CPU via Win32 AddClipboardFormatListener (replaces 178 MB TextInputHost!)
@@ -30,13 +30,13 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("NillyClip Pro")]
-[assembly: AssemblyDescription("Ultra-Light Clipboard History, Pinned Snippets & DPAPI-Encrypted API Key Vault — created by Nilly graphics (Nillygraphics · Sotiris Christos)")]
-[assembly: AssemblyCompany("Nilly graphics (Nillygraphics · Sotiris Christos) — https://nillygraphics.com/")]
+[assembly: AssemblyDescription("Ultra-Light Clipboard History, Pinned Snippets & DPAPI-Encrypted API Key Vault — created by Nilly graphics")]
+[assembly: AssemblyCompany("Nilly graphics — https://nillygraphics.com/")]
 [assembly: AssemblyProduct("NillyClip Pro")]
-[assembly: AssemblyCopyright("Copyright (c) 2026 Nilly graphics (Sotiris Christos) — https://nillygraphics.com/")]
-[assembly: AssemblyTrademark("Nilly graphics / Nillygraphics — Sotiris Christos")]
-[assembly: AssemblyVersion("1.2.5.0")]
-[assembly: AssemblyFileVersion("1.2.5.0")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 Nilly graphics — https://nillygraphics.com/")]
+[assembly: AssemblyTrademark("Nilly graphics / Nillygraphics")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace NillyClipPro
 {
@@ -232,9 +232,9 @@ namespace NillyClipPro
                 if (clean.Length >= 8) return "•••• •••• •••• " + clean.Substring(clean.Length - 4);
                 return "•••• •••• •••• ••••";
             }
-            if (s.Length <= 6) return "••••••••••••";
-            if (s.Length <= 12) return s.Substring(0, 2) + "••••••••" + s.Substring(s.Length - 2);
-            return s.Substring(0, 4) + "••••••••••••" + s.Substring(s.Length - 4);
+            return "••••••••••••";
+
+
         }
     }
 
@@ -287,9 +287,9 @@ namespace NillyClipPro
     // ========================================================================
     // STORAGE ENGINE: PLAIN HISTORY/PINNED + WINDOWS DPAPI ENCRYPTED VAULT
     // ========================================================================
-    internal sealed class ClipStore
+    internal sealed partial class ClipStore
     {
-        private static readonly byte[] VaultEntropy = Encoding.UTF8.GetBytes("NillyClipPro::DPAPI::Vault::v1::NillyGraphics");
+
 
         public readonly string DataDir;
         public readonly string ImgDir;
@@ -306,24 +306,11 @@ namespace NillyClipPro
         private int _failedPinAttempts = 0;
         private DateTime _pinLockoutUntilUtc = DateTime.MinValue;
 
-        public ClipStore(string customDir)
-        {
-            DataDir = string.IsNullOrEmpty(customDir)
-                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NillyClipPro")
-                : customDir;
-            ImgDir = Path.Combine(DataDir, "img");
-            HistoryPath = Path.Combine(DataDir, "history.dat");
-            PinnedPath = Path.Combine(DataDir, "pinned.dat");
-            VaultPath = Path.Combine(DataDir, "vault.dpapi");
-            PinPath = Path.Combine(DataDir, "vault_pin.dpapi");
-            try { Directory.CreateDirectory(DataDir); Directory.CreateDirectory(ImgDir); } catch { }
-        }
-
         public void LoadAll()
         {
             History.Clear(); Pinned.Clear(); Vault.Clear();
-            LoadListPlain(HistoryPath, History);
-            LoadListPlain(PinnedPath, Pinned);
+            LoadList(HistoryPath, History);
+            LoadList(PinnedPath, Pinned);
             LoadPinHash();
             // Security: if PIN is configured, DO NOT decrypt Vault into RAM until user unlocks!
             if (!HasPin) LoadVaultEncrypted(null);
@@ -404,7 +391,7 @@ namespace NillyClipPro
             {
                 PinSaltAndHash = null;
                 SetSessionPin(null);
-                try { if (File.Exists(PinPath)) File.Delete(PinPath); } catch { }
+                try { WriteBlob(PinPath,null); } catch { damaged=true; }
                 // Re-save Vault with DPAPI-only layer so existing entries stay readable
                 SaveVaultEncrypted();
                 return;
@@ -418,9 +405,9 @@ namespace NillyClipPro
                 byte[] plain = Encoding.UTF8.GetBytes(PinSaltAndHash);
                 byte[] enc = ProtectedData.Protect(plain, VaultEntropy, DataProtectionScope.CurrentUser);
                 Array.Clear(plain, 0, plain.Length);
-                File.WriteAllBytes(PinPath, enc);
+                WriteBlob(PinPath, enc);
             }
-            catch { }
+            catch { damaged=true; return; }
             SetSessionPin(pin);
             // Upgrade vault.dpapi immediately to Double-Layer (AES-256 + HMAC-SHA256 + DPAPI)!
             SaveVaultEncrypted();
@@ -466,13 +453,13 @@ namespace NillyClipPro
             PinSaltAndHash = null;
             try
             {
-                if (!File.Exists(PinPath)) return;
-                byte[] enc = File.ReadAllBytes(PinPath);
+                byte[] enc=ReadBlob(PinPath);if(enc==null)return;
+
                 byte[] plain = ProtectedData.Unprotect(enc, VaultEntropy, DataProtectionScope.CurrentUser);
                 PinSaltAndHash = Encoding.UTF8.GetString(plain).Trim();
                 Array.Clear(plain, 0, plain.Length);
             }
-            catch { }
+            catch { damaged=true; }
         }
 
         // Encrypt-then-MAC: AES-256-CBC + HMAC-SHA256 (100k PBKDF2, split 32B EncKey + 32B MacKey)
@@ -627,8 +614,8 @@ namespace NillyClipPro
             return new string(res);
         }
 
-        public void SaveHistory() { SaveListPlain(HistoryPath, History); PruneUnusedImages(); }
-        public void SavePinned() { SaveListPlain(PinnedPath, Pinned); }
+        public void SaveHistory() { SaveList(HistoryPath, History); PruneUnusedImages(); }
+        public void SavePinned() { SaveList(PinnedPath, Pinned); PruneUnusedImages(); }
 
         public void SaveVaultEncrypted()
         {
@@ -652,24 +639,24 @@ namespace NillyClipPro
                 byte[] cipherBytes = ProtectedData.Protect(innerPayload, VaultEntropy, DataProtectionScope.CurrentUser);
                 Array.Clear(plainBytes, 0, plainBytes.Length);
                 if (innerPayload != plainBytes) Array.Clear(innerPayload, 0, innerPayload.Length);
-                File.WriteAllBytes(VaultPath, cipherBytes);
+                WriteBlob(VaultPath, cipherBytes);
             }
-            catch { }
+            catch { damaged=true; }
         }
 
         private void LoadVaultEncrypted(string activePin)
         {
             try
             {
-                if (!File.Exists(VaultPath)) return;
-                byte[] cipherBytes = File.ReadAllBytes(VaultPath);
+                byte[] cipherBytes=ReadBlob(VaultPath);
+
                 if (cipherBytes == null || cipherBytes.Length == 0) return;
                 byte[] inner = ProtectedData.Unprotect(cipherBytes, VaultEntropy, DataProtectionScope.CurrentUser);
                 byte[] plainBytes;
                 bool isNvl2 = (inner.Length >= 84 && inner[0] == 'N' && inner[1] == 'V' && inner[2] == 'L' && inner[3] == '2');
                 if (isNvl2)
                 {
-                    if (string.IsNullOrEmpty(activePin)) { Array.Clear(inner, 0, inner.Length); return; }
+                    if (string.IsNullOrEmpty(activePin)) { Array.Clear(inner, 0, inner.Length); damaged=true; return; }
                     plainBytes = DecryptAuthenticated(inner, activePin);
                     Array.Clear(inner, 0, inner.Length);
                 }
@@ -681,22 +668,7 @@ namespace NillyClipPro
                 Array.Clear(plainBytes, 0, plainBytes.Length);
                 DeserializeEntries(text, Vault);
             }
-            catch { }
-        }
-
-        private static void SaveListPlain(string path, List<ClipEntry> list)
-        {
-            try { File.WriteAllText(path, SerializeEntries(list), new UTF8Encoding(false)); } catch { }
-        }
-
-        private static void LoadListPlain(string path, List<ClipEntry> target)
-        {
-            try
-            {
-                if (!File.Exists(path)) return;
-                DeserializeEntries(File.ReadAllText(path, Encoding.UTF8), target);
-            }
-            catch { }
+            catch { damaged=true; }
         }
 
         // Line-based base64-safe format (immune to newlines, tabs, pipes, emojis, Greek, JSON chars!)
@@ -756,8 +728,8 @@ namespace NillyClipPro
                 HashSet<string> used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 for (int i = 0; i < History.Count; i++) if (!string.IsNullOrEmpty(History[i].ImageFile)) used.Add(History[i].ImageFile);
                 for (int i = 0; i < Pinned.Count; i++) if (!string.IsNullOrEmpty(Pinned[i].ImageFile)) used.Add(Pinned[i].ImageFile);
-                foreach (string f in Directory.GetFiles(ImgDir, "*.png"))
-                    if (!used.Contains(Path.GetFileName(f))) { try { File.Delete(f); } catch { } }
+                PurgeUnused(used);
+
             }
             catch { }
         }
@@ -827,7 +799,7 @@ namespace NillyClipPro
                 {
                     _masked = !_masked;
                     _txtVal.UseSystemPasswordChar = _masked;
-                    _btnEye.ForeColor = _masked ? orange : Color.FromArgb(166, 226, 46);
+                    _btnEye.ForeColor = _masked ? orange : Color.FromArgb(118, 205, 143);
                 };
                 Button btnGen = new Button { Left = 390, Top = valTop + 19, Width = 34, Height = 25, FlatStyle = FlatStyle.Flat, BackColor = inp, ForeColor = Color.FromArgb(252, 150, 31), Text = "↻", Font = new Font("Segoe UI", 9.5f), Cursor = Cursors.Hand, TabStop = false };
                 btnGen.FlatAppearance.BorderColor = Color.FromArgb(60, 64, 76);
@@ -836,7 +808,7 @@ namespace NillyClipPro
                     _txtVal.Text = ClipStore.GenerateStrongPassword(16);
                     _masked = false;
                     _txtVal.UseSystemPasswordChar = false;
-                    _btnEye.ForeColor = Color.FromArgb(166, 226, 46);
+                    _btnEye.ForeColor = Color.FromArgb(118, 205, 143);
                 };
                 ToolTip gtt = new ToolTip();
                 AkButton.SetHint(gtt, _btnEye, "Προβολή / Απόκρυψη");
@@ -945,7 +917,7 @@ namespace NillyClipPro
         private int _hoverBtn = -1; // 0, 1, 2, 3 (3=optional Vault User button)
         private readonly bool _hasUserBtn;
         private readonly Rectangle[] _actRects = new Rectangle[4];
-        private readonly string _imgDir;
+        private readonly ClipStore _data;
         private Bitmap _thumb;
 
         private static readonly Font FontMain = new Font("Segoe UI", 9.2f, FontStyle.Bold);
@@ -953,12 +925,12 @@ namespace NillyClipPro
         private static readonly Font FontMono = new Font("Consolas", 9f);
         private static readonly Font FontMini = new Font("Segoe UI", 7.4f, FontStyle.Bold);
 
-        public ClipRowCard(ClipEntry entry, int tabKind, int width, string imgDir)
+        public ClipRowCard(ClipEntry entry, int tabKind, int width, ClipStore data)
         {
             Entry = entry;
             TabKind = tabKind;
             _hasUserBtn = (tabKind == 2 && !string.IsNullOrEmpty(entry.Username));
-            _imgDir = imgDir;
+            _data=data;
             Width = width;
             Height = 66;
             Margin = new Padding(0, 0, 0, 6);
@@ -991,11 +963,9 @@ namespace NillyClipPro
             if (Entry.Kind != ClipKind.Image || string.IsNullOrEmpty(Entry.ImageFile)) return;
             try
             {
-                string full = Path.Combine(_imgDir, Entry.ImageFile);
-                if (!File.Exists(full)) return;
-                using (FileStream fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                using (Image src = Image.FromStream(fs))
-                {
+                using (Image src = _data.ReadImage(Entry.ImageFile))
+
+                { if(src==null)return;
                     Bitmap tb = new Bitmap(44, 40, PixelFormat.Format32bppArgb);
                     using (Graphics g = Graphics.FromImage(tb))
                     {
@@ -1016,19 +986,19 @@ namespace NillyClipPro
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
-            Color outerBg = _dark ? Color.FromArgb(29, 31, 32) : Color.FromArgb(245, 247, 250);
+            Color outerBg = _dark ? Color.FromArgb(20, 21, 25) : Color.FromArgb(245, 247, 250);
             Color cardBg = _dark
-                ? (Selected || _hovered ? Color.FromArgb(44, 47, 50) : Color.FromArgb(34, 36, 38))
+                ? (Selected || _hovered ? Color.FromArgb(37, 40, 49) : Color.FromArgb(30, 32, 39))
                 : (Selected || _hovered ? Color.White : Color.FromArgb(250, 251, 253));
             Color border = (Selected || _hovered)
                 ? Color.FromArgb(252, 150, 31)
-                : (_dark ? Color.FromArgb(54, 57, 61) : Color.FromArgb(218, 224, 232));
+                : (_dark ? Color.FromArgb(55, 60, 73) : Color.FromArgb(218, 224, 232));
             Color fgMain = _dark ? Color.FromArgb(242, 244, 247) : Color.FromArgb(22, 24, 30);
-            Color fgMuted = _dark ? Color.FromArgb(154, 160, 168) : Color.FromArgb(95, 105, 120);
+            Color fgMuted = _dark ? Color.FromArgb(166, 177, 196) : Color.FromArgb(95, 105, 120);
             Color orange = Color.FromArgb(252, 150, 31);
             Color cyan = Color.FromArgb(102, 217, 239);
             Color pink = Color.FromArgb(249, 38, 114);
-            Color green = Color.FromArgb(166, 226, 46);
+            Color green = Color.FromArgb(118, 205, 143);
 
             g.Clear(outerBg);
             using (GraphicsPath gp = IconHelper.RoundRect(0.5f, 0.5f, Width - 2f, Height - 2f, 9f))
@@ -1294,7 +1264,7 @@ namespace NillyClipPro
     // ========================================================================
     // MAIN POPUP & ZERO-CPU TRAY CLIPBOARD DAEMON
     // ========================================================================
-    internal sealed class ClipPopupForm : Form
+    internal sealed partial class ClipPopupForm : Form
     {
         private const int HK_CTRL_SHIFT_V = 101;
         private const int HK_CTRL_ALT_V = 102;
@@ -1357,13 +1327,15 @@ namespace NillyClipPro
         public ClipPopupForm(string customDir, bool smokeMode)
         {
             _smokeMode = smokeMode;
-            _dark = ReadSuiteDark(true);
-            _store = new ClipStore(customDir);
+            profile=smokeMode?null:new ClipProfile();
+            _dark=profile==null||profile.Dark;
+            _store=new ClipStore(customDir,profile);
+
             _store.LoadAll();
 
             Text = "NillyClip Pro";
-            Size = new Size(456, 580);
-            MinimumSize = new Size(380, 420);
+            Size = new Size(532, 680);
+            MinimumSize = new Size(460, 430);
             StartPosition = FormStartPosition.CenterScreen;
             TopMost = true;
             ShowInTaskbar = false;
@@ -1381,7 +1353,7 @@ namespace NillyClipPro
                 else Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             }
             catch { }
-            _logoBmp = IconHelper.LoadCrispIcon(icoPath, 26);
+            _logoBmp = IconHelper.LoadCrispIcon(icoPath, 28);
 
             BuildUi();
             ApplyTheme();
@@ -1394,9 +1366,10 @@ namespace NillyClipPro
             if (!smokeMode)
             {
                 _msgHost = new ClipMessageHost();
+                expiry=new System.Windows.Forms.Timer{Interval=3000};expiry.Tick+=delegate{CheckAccount();};expiry.Start();
                 _msgHost.ClipboardChanged += delegate
                 {
-                    if (!_paused && DateTime.UtcNow >= _ignoreClipUntilUtc) CaptureClipboardNow();
+                    if (!managing && !RestartRequested && !profile.Expired && !_paused && DateTime.UtcNow >= _ignoreClipUntilUtc) CaptureClipboardNow();
                 };
                 _msgHost.ToggleRequested += delegate
                 {
@@ -1473,29 +1446,19 @@ namespace NillyClipPro
         private void BuildUi()
         {
             // 1. Minimal Top Header
-            _header = new Panel { Dock = DockStyle.Top, Height = 46, Padding = new Padding(12, 8, 10, 6) };
-            PictureBox pic = new PictureBox { Left = 12, Top = 10, Width = 26, Height = 26, Image = _logoBmp, SizeMode = PictureBoxSizeMode.Zoom };
-            Label lblTitle = new Label { Left = 44, Top = 11, Width = 140, Height = 24, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold), Text = "NillyClip Pro", UseMnemonic = false };
+            NewHeader();
 
-            FlowLayoutPanel rFlow = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 178, FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
-            _btnHide = MkBtn("", 28, AkKind.Ghost, AkIcon.Close, delegate { HideAndMask(); });
-            _btnTheme = MkBtn("", 30, AkKind.Secondary, AkIcon.Sun, delegate { _dark = !_dark; ApplyTheme(); });
-            _btnPause = MkBtn("", 30, AkKind.Secondary, AkIcon.Pause, delegate { TogglePause(); });
-            _btnAdd = MkBtn("Νέο", 68, AkKind.Primary, AkIcon.Plus, delegate { OpenAddEntryDialog(); });
             ToolTip tt = new ToolTip();
             AkButton.SetHint(tt, _btnAdd, "Προσθήκη νέου Καρφιτσωμένου Snippet ή Κρυπτογραφημένου API Key");
             AkButton.SetHint(tt, _btnPause, "Παύση / Συνέχιση καταγραφής Clipboard");
             AkButton.SetHint(tt, _btnTheme, "Εναλλαγή Dark / Light");
             AkButton.SetHint(tt, _btnHide, "Απόκρυψη στο Tray (Esc)");
-            rFlow.Controls.AddRange(new Control[] { _btnHide, _btnTheme, _btnPause, _btnAdd });
-
-            _header.Controls.AddRange(new Control[] { rFlow, pic, lblTitle });
 
             // 2. 3 Responsive Ariakit Bottom-Indicator Tabs
-            _tabBar = new Panel { Dock = DockStyle.Top, Height = 36, Padding = new Padding(10, 2, 10, 0) };
+            _tabBar = new Panel { Dock = DockStyle.Top, Height = 39, Padding = new Padding(10, 2, 10, 0) };
             _tabBar.Paint += delegate(object s, PaintEventArgs pe)
             {
-                Color bd = _dark ? Color.FromArgb(54, 57, 61) : Color.FromArgb(214, 220, 228);
+                Color bd = _dark ? Color.FromArgb(55, 60, 73) : Color.FromArgb(214, 220, 228);
                 using (Pen p = new Pen(bd)) pe.Graphics.DrawLine(p, 0, _tabBar.Height - 1, _tabBar.Width, _tabBar.Height - 1);
             };
             string[] names = new string[] { "Ιστορικό", "Καρφιτσωμένα", "Κλειδοθήκη" };
@@ -1511,10 +1474,10 @@ namespace NillyClipPro
             _tabBar.Resize += delegate { LayoutTabs(); _tabBar.Invalidate(); };
 
             // 3. Instant Search Box
-            _searchBar = new Panel { Dock = DockStyle.Top, Height = 36, Padding = new Padding(12, 6, 12, 4) };
-            _txtSearch = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 9.5f) };
+            InitSearch();
+
             _txtSearch.TextChanged += delegate { _selectedIdx = 0; RebuildList(); };
-            _searchBar.Controls.Add(_txtSearch);
+
 
             // 3b. Minimal Vault Action Strip (visible ONLY on Κλειδοθήκη tab!)
             _vaultBar = new Panel { Dock = DockStyle.Top, Height = 32, Padding = new Padding(12, 2, 12, 4), Visible = false };
@@ -1544,17 +1507,17 @@ namespace NillyClipPro
             _vaultBar.Controls.AddRange(new Control[] { vRight, _btnVaultPin, _btnVaultPinCfg });
 
             // 4. Bottom Footer (responsive — never overlaps at 380px!)
-            _footer = new Panel { Dock = DockStyle.Bottom, Height = 28, Padding = new Padding(10, 0, 10, 0) };
+            _footer = new Panel { Dock = DockStyle.Bottom, Height = 35, Padding = new Padding(10, 0, 10, 0) };
             _footer.Paint += delegate(object s, PaintEventArgs pe)
             {
-                Color bd = _dark ? Color.FromArgb(54, 57, 61) : Color.FromArgb(214, 220, 228);
+                Color bd = _dark ? Color.FromArgb(55, 60, 73) : Color.FromArgb(214, 220, 228);
                 using (Pen p = new Pen(bd)) pe.Graphics.DrawLine(p, 0, 0, _footer.Width, 0);
             };
             _lblStatus = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI", 7.8f), UseMnemonic = false, AutoEllipsis = true, Text = "Win+V · Ενεργό" };
             _lblAutoClear = new Label { Dock = DockStyle.Right, Width = 104, TextAlign = ContentAlignment.MiddleRight, Font = new Font("Segoe UI", 7.8f, FontStyle.Bold), Cursor = Cursors.Hand, UseMnemonic = false, Text = "Auto-Clear: 30s" };
             _lblAutoClear.Click += delegate { _autoClearVault = !_autoClearVault; UpdateAutoClearLabel(); };
-            _lblBrand = new Label { Dock = DockStyle.Right, Width = 166, TextAlign = ContentAlignment.MiddleRight, Font = new Font("Segoe UI", 7.8f), Cursor = Cursors.Hand, UseMnemonic = false, Text = "by Nilly graphics · Sotiris" };
-            _lblBrand.Click += delegate { try { Process.Start(new ProcessStartInfo("https://nillygraphics.com/") { UseShellExecute = true }); } catch { } };
+            _lblBrand = new Label { Dock = DockStyle.Right, Width = 174, TextAlign = ContentAlignment.MiddleRight, Font = new Font("Segoe UI", 7.8f), Cursor = Cursors.Hand, UseMnemonic = false, Text = Signed?"Συνδεδεμένος":"Επισκέπτης · Προσωρινά" };
+            _lblBrand.Click+=delegate{ShowAccountMenu();};
             _footer.Controls.Add(_lblStatus);
             _footer.Controls.Add(_lblAutoClear);
             _footer.Controls.Add(_lblBrand);
@@ -1617,6 +1580,7 @@ namespace NillyClipPro
         {
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Items.Add("Άνοιγμα NillyClip Pro  (Win+V / Ctrl+Shift+V)", null, delegate { ShowPopup(); });
+            menu.Items.Add("Λογαριασμός Nilly Graphics",null,delegate{ShowPopup();BeginInvoke((Action)ManageAccount);});
             menu.Items.Add("Κλειδοθήκη API Keys (DPAPI)", null, delegate { SwitchTab(2); ShowPopup(); });
             menu.Items.Add("Καρφιτσωμένα Snippets", null, delegate { SwitchTab(1); ShowPopup(); });
             menu.Items.Add(new ToolStripSeparator());
@@ -1630,7 +1594,7 @@ namespace NillyClipPro
             _miAutoStart.Click += delegate { ToggleAutoStart(); };
             menu.Items.Add(_miAutoStart);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("created by Nilly graphics (Sotiris Christos) — nillygraphics.com", null, delegate
+            menu.Items.Add("created by Nilly graphics — nillygraphics.com", null, delegate
             {
                 try { Process.Start(new ProcessStartInfo("https://nillygraphics.com/") { UseShellExecute = true }); } catch { }
             });
@@ -1665,6 +1629,7 @@ namespace NillyClipPro
         {
             if (_vaultBar == null) return;
             _vaultBar.Visible = (_activeTab == 2);
+            _lblAutoClear.Visible=_activeTab==2;
             if (_activeTab != 2) return;
 
             bool hasPin = _store.HasPin;
@@ -1684,17 +1649,17 @@ namespace NillyClipPro
         public void ApplyTheme()
         {
             Native.SetDarkTitlebar(Handle, _dark);
-            Color bg = _dark ? Color.FromArgb(29, 31, 32) : Color.FromArgb(245, 247, 250);
-            Color top = _dark ? Color.FromArgb(34, 36, 38) : Color.White;
+            Color bg = _dark ? Color.FromArgb(20, 21, 25) : Color.FromArgb(245, 247, 250);
+            Color top = _dark ? Color.FromArgb(30, 32, 39) : Color.White;
             Color fg = _dark ? Color.FromArgb(242, 244, 247) : Color.FromArgb(22, 24, 30);
-            Color muted = _dark ? Color.FromArgb(154, 160, 168) : Color.FromArgb(95, 105, 118);
+            Color muted = _dark ? Color.FromArgb(166, 177, 196) : Color.FromArgb(95, 105, 118);
             Color orange = _dark ? Color.FromArgb(252, 150, 31) : Color.FromArgb(224, 118, 12);
 
             BackColor = bg; _listFlow.BackColor = bg;
             _header.BackColor = top; _tabBar.BackColor = top; _searchBar.BackColor = top; _vaultBar.BackColor = top; _footer.BackColor = top;
             foreach (Control c in _header.Controls) if (c is Label) c.ForeColor = fg;
-            _txtSearch.BackColor = _dark ? Color.FromArgb(24, 26, 27) : Color.White;
-            _txtSearch.ForeColor = fg;
+            _txtSearch.BackColor = _dark ? Color.FromArgb(15, 17, 22) : Color.White;
+            _txtSearch.ForeColor = fg; search.Invalidate(); account.Invalidate();
             _lblStatus.ForeColor = muted;
             _lblBrand.ForeColor = orange;
             _btnTheme.Icon = _dark ? AkIcon.Sun : AkIcon.Moon;
@@ -1714,7 +1679,8 @@ namespace NillyClipPro
         private void UpdateAutoClearLabel()
         {
             _lblAutoClear.Text = _autoClearVault ? "Auto-Clear: 30s" : "Auto-Clear: OFF";
-            _lblAutoClear.ForeColor = _autoClearVault ? Color.FromArgb(166, 226, 46) : (_dark ? Color.FromArgb(154, 160, 168) : Color.Gray);
+            _lblAutoClear.Visible=_activeTab==2;
+            _lblAutoClear.ForeColor = _autoClearVault ? Color.FromArgb(118, 205, 143) : (_dark ? Color.FromArgb(166, 177, 196) : Color.Gray);
         }
 
         private void StyleTabs()
@@ -1725,22 +1691,6 @@ namespace NillyClipPro
                 _tabBtns[i].Dark = _dark;
                 _tabBtns[i].Invalidate();
             }
-        }
-
-        private static bool ReadSuiteDark(bool fallback)
-        {
-            try
-            {
-                string p = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"NillySuite\suite.theme");
-                if (File.Exists(p))
-                {
-                    string s = File.ReadAllText(p, Encoding.ASCII).Trim();
-                    if (s.Equals("light", StringComparison.OrdinalIgnoreCase)) return false;
-                    if (s.Equals("dark", StringComparison.OrdinalIgnoreCase)) return true;
-                }
-            }
-            catch { }
-            return fallback;
         }
 
         private static string FindSiblingExe(string folder, string exeName)
@@ -1793,9 +1743,9 @@ namespace NillyClipPro
                     {
                         try
                         {
-                            string tmp = Path.Combine(Path.GetTempPath(), "NillyClip_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".txt");
-                            File.WriteAllText(tmp, entry.TextValue, new UTF8Encoding(false));
-                            Process.Start(new ProcessStartInfo(noteExe, "\"" + tmp + "\"") { WorkingDirectory = Path.GetDirectoryName(noteExe), UseShellExecute = true });
+                            ExportTo(entry,noteExe,false);
+
+
                         }
                         catch { }
                     });
@@ -1807,9 +1757,9 @@ namespace NillyClipPro
                     {
                         try
                         {
-                            string tmp = Path.Combine(Path.GetTempPath(), "NillyClip_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".txt");
-                            File.WriteAllText(tmp, entry.TextValue, new UTF8Encoding(false));
-                            Process.Start(new ProcessStartInfo(codeExe, "\"" + tmp + "\"") { WorkingDirectory = Path.GetDirectoryName(codeExe), UseShellExecute = true });
+                            ExportTo(entry,codeExe,false);
+
+
                         }
                         catch { }
                     });
@@ -1829,13 +1779,13 @@ namespace NillyClipPro
             }
             else if (entry.Kind == ClipKind.Image && !string.IsNullOrEmpty(entry.ImageFile))
             {
-                string imgPath = Path.Combine(_store.ImgDir, entry.ImageFile);
+
                 string viewExe = FindSiblingExe("NillyViewPro", "NillyViewPro.exe");
-                if (viewExe != null && File.Exists(imgPath))
+                if (viewExe != null)
                 {
                     cm.Items.Add("Προβολή / Επεξεργασία σε NillyView Pro", null, delegate
                     {
-                        try { Process.Start(new ProcessStartInfo(viewExe, "\"" + imgPath + "\"") { WorkingDirectory = Path.GetDirectoryName(viewExe), UseShellExecute = true }); } catch { }
+                        ExportTo(entry,viewExe,true);
                     });
                 }
             }
@@ -1888,7 +1838,7 @@ namespace NillyClipPro
                     if (!hit) continue;
                 }
                 num++;
-                ClipRowCard card = new ClipRowCard(e, _activeTab, rowW, _store.ImgDir);
+                ClipRowCard card = new ClipRowCard(e, _activeTab, rowW, _store);
                 card.ShortcutIndex = (_activeTab == 0 && num <= 9) ? num : 0;
                 card.Selected = (_rows.Count == _selectedIdx);
                 card.SetTheme(_dark);
@@ -1913,7 +1863,7 @@ namespace NillyClipPro
                     Text = _activeTab == 0
                         ? "Το ιστορικό είναι άδειο.\r\nΑντέγραψε κείμενο, HEX χρώμα ή screenshot με Ctrl+C!"
                         : (_activeTab == 1
-                            ? "Κανένα καρφιτσωμένο snippet.\r\nΠάτα «+ Νέο» ή το pin από το Ιστορικό (ΑΦΜ, IBAN, Emails, Links)."
+                            ? "Δεν έχεις καρφιτσωμένα στοιχεία.\r\nΠάτησε «Νέο» ή καρφίτσωσε ένα στοιχείο από το ιστορικό."
                             : "Η Κλειδοθήκη είναι άδεια.\r\nΠάτα «+ Νέο» για API Keys ή Κωδικούς — και βάλε PIN για διπλή AES-256 + DPAPI προστασία!")
                 };
                 _listFlow.Controls.Add(empty);
@@ -1924,6 +1874,7 @@ namespace NillyClipPro
             _tabBtns[1].Text = "Καρφιτσωμένα (" + _store.Pinned.Count + ")";
             _tabBtns[2].Text = "Κλειδοθήκη (" + _store.Vault.Count + ")";
             _lblStatus.Text = _paused ? "Παύση καταγραφής" : "Win+V · Ενεργό";
+            if(_store.Error)_lblStatus.Text="Αδυναμία αποθήκευσης · έλεγξε το προφίλ σου";
         }
 
         private void BuildInlinePinLockCard(int rowW)
@@ -1988,6 +1939,7 @@ namespace NillyClipPro
         {
             try
             {
+                if (Native.IsClipboardFormatAvailable(Native.RegisterClipboardFormat(NoClipboardHistory)) || Native.IsClipboardFormatAvailable(Native.RegisterClipboardFormat("CanIncludeInClipboardHistory"))) return;
                 if (Clipboard.ContainsText())
                 {
                     string txt = Clipboard.GetText();
@@ -2016,7 +1968,7 @@ namespace NillyClipPro
                         ne.Kind = ClipKind.Image;
                         ne.ImgW = img.Width; ne.ImgH = img.Height;
                         ne.ImageFile = "clip_" + ne.Id + ".png";
-                        img.Save(Path.Combine(_store.ImgDir, ne.ImageFile), ImageFormat.Png);
+                        _store.SaveImage(ne.ImageFile,img);
                         _store.History.Insert(0, ne);
                         if (_store.History.Count > 120) _store.History.RemoveRange(120, _store.History.Count - 120);
                         _store.SaveHistory();
@@ -2024,7 +1976,7 @@ namespace NillyClipPro
                     }
                 }
             }
-            catch { }
+            catch(IOException){ _lblStatus.Text="Η εικόνα δεν αποθηκεύτηκε. Έλεγξε τον χώρο του ιστορικού."; } catch { }
         }
 
         // ====================================================================
@@ -2032,7 +1984,7 @@ namespace NillyClipPro
         // ====================================================================
         public void ShowPopup()
         {
-            _prevForeground = Native.GetForegroundWindow();
+            if(RestartRequested||managing)return; CheckAccount(); if(RestartRequested)return; _prevForeground = Native.GetForegroundWindow();
             _txtSearch.Text = "";
             _selectedIdx = 0;
 
@@ -2161,11 +2113,8 @@ namespace NillyClipPro
             {
                 if (entry.Kind == ClipKind.Image && !string.IsNullOrEmpty(entry.ImageFile))
                 {
-                    string full = Path.Combine(_store.ImgDir, entry.ImageFile);
-                    if (File.Exists(full))
-                    {
-                        using (Image img = Image.FromFile(full)) Clipboard.SetImage(img);
-                    }
+                    using(var img=_store.ReadImage(entry.ImageFile)){if(img==null)return;Clipboard.SetImage(img);}
+
                 }
                 else
                 {
@@ -2571,6 +2520,8 @@ namespace NillyClipPro
         {
             if (disposing)
             {
+                if(expiry!=null){expiry.Stop();expiry.Dispose();expiry=null;}
+                if(_store!=null)_store.Dispose(); if(profile!=null)profile.Dispose();
                 if (_logoBmp != null) { _logoBmp.Dispose(); _logoBmp = null; }
                 if (_vaultClearTimer != null) _vaultClearTimer.Dispose();
             }
@@ -2594,8 +2545,9 @@ namespace NillyClipPro
             {
                 for (int i = 0; i < args.Length; i++)
                 {
-                    if (args[i].Equals("--test-smoke", StringComparison.OrdinalIgnoreCase))
-                        return RunSmokeTest(i + 1 < args.Length ? args[i + 1] : null, i + 2 < args.Length ? args[i + 2] : null);
+
+
+                    if (args[i].Equals("--test-smoke", StringComparison.OrdinalIgnoreCase)) return RunSmokeTest(i + 1 < args.Length ? args[i + 1] : null, i + 2 < args.Length ? args[i + 2] : null);
                     if (args[i].Equals("-tray", StringComparison.OrdinalIgnoreCase))
                         startHiddenTray = true;
                 }
@@ -2611,6 +2563,7 @@ namespace NillyClipPro
                     return 0;
                 }
 
+                do {
                 ClipPopupForm form = new ClipPopupForm(null, false);
                 SuiteUpdater.Attach(form, "nillyclip-pro", "NillyClip-Pro", "Install_NillyClipPro.ps1");
                 // Force handle creation so AddClipboardFormatListener & Hotkeys work immediately even when started hidden in tray!
@@ -2635,7 +2588,9 @@ namespace NillyClipPro
                 Native.TrimMemory();
                 Application.Run();
                 running = false;
-                try { ipc.Set(); ipc.Dispose(); } catch { }
+                ipc.Set();ipcTh.Join();ipc.Dispose();
+                bool again=form.RestartRequested;form.Dispose();if(!again)break;startHiddenTray=false;
+                }while(true);
             }
             return 0;
         }
@@ -2667,7 +2622,7 @@ namespace NillyClipPro
                 bool zeroPlaintextOnDisk = !rawAscii.Contains(secret) && !rawAscii.Contains(second) && !rawAscii.Contains(login);
 
                 // Verify even raw DPAPI Unprotect without PIN still yields NVL2 AES-256+HMAC ciphertext (NOT plaintext!)
-                byte[] dpapiLayer = ProtectedData.Unprotect(rawCipher, Encoding.UTF8.GetBytes("NillyClipPro::DPAPI::Vault::v1::NillyGraphics"), DataProtectionScope.CurrentUser);
+                byte[] dpapiLayer = ProtectedData.Unprotect(rawCipher, Encoding.UTF8.GetBytes("NillyClipPro::v2::isolated-test"), DataProtectionScope.CurrentUser);
                 bool doubleLayerOk = dpapiLayer.Length >= 84 && dpapiLayer[0] == 'N' && dpapiLayer[1] == 'V' && dpapiLayer[2] == 'L' && dpapiLayer[3] == '2'
                                      && !Encoding.UTF8.GetString(dpapiLayer).Contains(secret);
 
@@ -3498,7 +3453,7 @@ namespace NillyClipPro
             public void Show(AkButton anchor, string text)
             {
                 if (_anchor != null) Hide(_anchor);
-                _tip.BackColor = anchor.Dark ? System.Drawing.Color.FromArgb(34, 36, 38) : System.Drawing.Color.White;
+                _tip.BackColor = anchor.Dark ? System.Drawing.Color.FromArgb(30, 32, 39) : System.Drawing.Color.White;
                 _tip.ForeColor = anchor.Dark ? System.Drawing.Color.FromArgb(242, 244, 247) : System.Drawing.Color.FromArgb(26, 29, 33);
                 _anchor = anchor;
                 _shownAt = System.Environment.TickCount;
@@ -3543,7 +3498,7 @@ namespace NillyClipPro
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
-            System.Drawing.Color parentBg = Parent != null ? Parent.BackColor : (Dark ? System.Drawing.Color.FromArgb(29, 31, 32) : System.Drawing.Color.FromArgb(248, 249, 250));
+            System.Drawing.Color parentBg = Parent != null ? Parent.BackColor : (Dark ? System.Drawing.Color.FromArgb(20, 21, 25) : System.Drawing.Color.FromArgb(248, 249, 250));
             g.Clear(parentBg);
 
             System.Drawing.Color accent = Dark ? System.Drawing.Color.FromArgb(252, 150, 31) : System.Drawing.Color.FromArgb(224, 118, 12);
@@ -3553,7 +3508,7 @@ namespace NillyClipPro
             System.Drawing.Color border = Dark ? System.Drawing.Color.FromArgb(58, 62, 66) : System.Drawing.Color.FromArgb(210, 216, 224);
             System.Drawing.Color borderHov = Dark ? System.Drawing.Color.FromArgb(84, 89, 95) : System.Drawing.Color.FromArgb(176, 184, 196);
             System.Drawing.Color fgMain = Dark ? System.Drawing.Color.FromArgb(242, 244, 247) : System.Drawing.Color.FromArgb(26, 29, 33);
-            System.Drawing.Color fgMuted = Dark ? System.Drawing.Color.FromArgb(154, 160, 168) : System.Drawing.Color.FromArgb(95, 104, 116);
+            System.Drawing.Color fgMuted = Dark ? System.Drawing.Color.FromArgb(166, 177, 196) : System.Drawing.Color.FromArgb(95, 104, 116);
             System.Drawing.Color fgDis = Dark ? System.Drawing.Color.FromArgb(92, 97, 104) : System.Drawing.Color.FromArgb(170, 178, 188);
 
             bool en = Enabled;
@@ -3600,7 +3555,7 @@ namespace NillyClipPro
             {
                 drawFill = true;
                 bg = en ? (Active ? (Dark ? System.Drawing.Color.FromArgb(52, 42, 30) : System.Drawing.Color.FromArgb(255, 243, 228)) : (_hov ? surfHov : surf)) : (Dark ? System.Drawing.Color.FromArgb(32, 34, 36) : System.Drawing.Color.FromArgb(245, 247, 249));
-                bd = en ? (Active ? accent : (_hov ? borderHov : border)) : (Dark ? System.Drawing.Color.FromArgb(44, 47, 50) : System.Drawing.Color.FromArgb(224, 228, 234));
+                bd = en ? (Active ? accent : (_hov ? borderHov : border)) : (Dark ? System.Drawing.Color.FromArgb(37, 40, 49) : System.Drawing.Color.FromArgb(224, 228, 234));
                 fg = en ? (Active ? accent : fgMain) : fgDis;
             }
 

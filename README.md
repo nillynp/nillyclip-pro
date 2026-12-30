@@ -1,3 +1,7 @@
+## v1.3.0
+
+New interface, optional Nilly Graphics login and separate local clipboard history, pinned items and vault per account. Guest data lasts for this session only. Export your encrypted .nvault backup before updating. Existing unscoped data stays on disk and is not automatically imported.
+
 # NillyClip Pro — Ultra-Light Clipboard History, Pinned Snippets & DPAPI-Encrypted API Key Vault
 
 > **Πανάλαφρος (`~84 KB`!), 100% Native Διαχειριστής Προχείρου (Clipboard History), Καρφιτσωμένα Snippets & Ασφαλής Κρυπτογραφημένη Κλειδοθήκη API Keys & Κωδικών (`AES-256 + HMAC-SHA256 + Windows DPAPI`) για Windows 10/11!**
