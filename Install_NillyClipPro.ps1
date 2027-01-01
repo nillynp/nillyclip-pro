@@ -31,7 +31,7 @@ if ($needBuild) {
     if (-not (Test-Path $csc)) { throw 'Δεν βρέθηκε ο .NET Framework 4.x C# compiler (csc.exe).' }
     Write-Host '  [1/3] Μεταγλώττιση NillyClipPro.exe (Native DPAPI Vault + Win32 Listener)...' -ForegroundColor Yellow
     $cscArgs = @(
-        '/nologo', '/target:winexe', '/optimize+', '/utf8output', '/platform:anycpu', "/out:$exePath",
+        '/noconfig', '/nologo', '/target:winexe', '/optimize+', '/utf8output', '/platform:anycpu', "/out:$exePath",
         '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Security.dll'
     )
     if (Test-Path $icoPath) { $cscArgs += "/win32icon:$icoPath" }
